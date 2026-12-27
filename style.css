@@ -635,11 +635,54 @@ h2 {
 .cell.source:after {
   opacity: 0.65;
 }
-.go .cell.last:after {
+.go .cell.last:not(.opponent-last):after {
   inset: 36%;
   border: 0.44cqmin solid #ec7541;
   box-shadow: 0 0 0 1px #fff6;
   border-radius: 50%;
+}
+.go .cell.opponent-last:after {
+  content: none;
+}
+.move-dot {
+  position: absolute;
+  z-index: 1;
+  top: 4%;
+  right: 4%;
+  width: max(7px, 21%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #ffbc24;
+  border: max(1px, 0.2cqmin) solid #723408;
+  box-shadow:
+    0 0 0 1px #fffae1,
+    0 1px 3px #43270080;
+  pointer-events: none;
+}
+.go .move-dot {
+  inset: 0;
+  margin: auto;
+  width: max(6px, 31%);
+  height: max(6px, 31%);
+}
+.opponent-last.placed:before {
+  z-index: 1;
+  inset: 4%;
+  border-radius: 50%;
+  border: max(2px, 0.5cqmin) solid #ffb820;
+  box-shadow: 0 0 0 1px #fff5c4;
+  animation: landing 0.75s ease-out both;
+  opacity: 0;
+}
+@keyframes landing {
+  from {
+    opacity: 1;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.6);
+  }
 }
 .go .cell.atari:after {
   inset: 5%;

@@ -5,6 +5,19 @@ const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 
 try {
   const p = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
   const errors = []
+  // Record real Web Audio starts, without replacing the sounds or the output.
+  await p.addInitScript(() => {
+    window.notes = []
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const result = start.apply(this, args)
+      window.notes.push({
+        rate: this.playbackRate.value,
+        peak: this.buffer.getChannelData(0).reduce((a, x) => Math.max(a, Math.abs(x)), 0),
+      })
+      return result
+    }
+  })
   p.on('pageerror', (e) => errors.push(String(e)))
   p.on('response', (r) => {
     if (!r.ok() && r.status() !== 304) errors.push(r.url())
@@ -34,7 +47,7 @@ try {
   await click('sound')
   await click('pick-go')
   const panel = await p.locator('.setup').elementHandle()
-  await wait('[data-action="size-19"].active')
+  await wait('[data-action="size-13"].active')
   for (const level of [1, 2, 0]) {
     await click('size-13')
     await click('level-' + level)
@@ -58,13 +71,17 @@ try {
   await click('start')
   await cell(360)
   await ready()
+  await wait('.opponent-last.last .move-dot')
+  const reply = await p.locator('.opponent-last').getAttribute('data-pos')
   assert.equal(await p.locator('.stone.w.cell, .cell .stone.w').count(), 1)
   await tap('.cell:not(:has(.stone))')
   await ready()
   await click('undo')
   await click('undo')
   assert.equal(await p.locator('.cell .stone').count(), 0)
+  assert.equal(await p.locator('.move-dot').count(), 0)
   await click('redo')
+  assert.equal(await p.locator('.opponent-last').getAttribute('data-pos'), reply)
   await click('redo')
   assert.equal(await p.locator('.cell .stone').count(), 4)
   await click('undo')
@@ -80,6 +97,7 @@ try {
     await click('side-b')
     await click('start')
     await ready()
+    await wait('.opponent-last.last .move-dot')
     if (game === 'go') {
       assert.equal(await p.locator('.cell').count(), 169)
       assert.equal(await p.locator('.lines circle').count(), 5)
@@ -99,6 +117,7 @@ try {
     await click('level-1')
     await click('side-w')
     await click('start')
+    await p.evaluate(() => (window.notes.length = 0))
     if (game === 'go') await cell(40)
     if (game === 'xiangqi') {
       await cell(64)
@@ -109,6 +128,11 @@ try {
       await cell(36)
     }
     await ready()
+    await wait('.opponent-last.last .move-dot')
+    const notes = await p.evaluate(() => window.notes)
+    assert.equal(notes.length, 2)
+    assert.ok(notes.every((note) => note.peak > 0.2))
+    assert.ok(notes[0].rate > notes[1].rate)
     await click('menu')
     await click('restart')
     await click('start')

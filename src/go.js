@@ -1,4 +1,4 @@
-export const goSizes = [19, 13]
+export const goSizes = [13, 19]
 const layouts = new Map(
   goSizes.map((size) => {
     const points = Array.from({ length: size * size }, (_, i) => i)

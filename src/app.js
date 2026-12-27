@@ -54,30 +54,60 @@ let enabled = true
 try {
   enabled = localStorage.getItem('sound') !== 'off'
 } catch {}
-let audio
-const clips = {}
-function initAudio() {
-  if (!enabled || !window.AudioContext) return
-  if (!audio) {
-    audio = new AudioContext()
-    for (const key of ['move', 'win', 'loss'])
-      fetch(asset(key + '.mp3'))
-        .then((r) => r.arrayBuffer())
-        .then((b) => audio.decodeAudioData(b))
-        .then((b) => (clips[key] = b))
-        .catch(() => {})
+let audio, output
+const clips = new Map()
+function loadClip(name) {
+  if (!clips.has(name)) {
+    const pending = fetch(asset(name + '.mp3'))
+      .then((r) => r.arrayBuffer())
+      .then((b) => audio.decodeAudioData(b))
+      .catch(() => {
+        clips.delete(name)
+        return null
+      })
+    clips.set(name, pending)
   }
-  if (audio.state === 'suspended') audio.resume()
+  return clips.get(name)
 }
-function sound(name = 'move', rate = 1) {
-  if (!enabled || !clips[name]) return
+function initAudio() {
+  const Context = window.AudioContext || window.webkitAudioContext
+  if (!enabled || !Context) return
+  if (!audio) {
+    try {
+      audio = new Context()
+      output = audio.createGain()
+      output.connect(audio.destination)
+      for (const name of ['move', 'wood', 'win', 'loss']) loadClip(name)
+    } catch {
+      audio = null
+      return
+    }
+  }
+  if (audio.state !== 'running') audio.resume().catch(() => {})
+}
+async function sound(name = 'move', rate = 1, volume = 0.16, delay = 0) {
+  if (!enabled) return
+  const clip = audio && (await loadClip(name))
+  if (!enabled) return
+  if (!clip) {
+    const fallback = new Audio(asset(name + '.mp3'))
+    fallback.volume = volume
+    fallback.preservesPitch = false
+    fallback.playbackRate = rate
+    fallback.play().catch(() => {})
+    return
+  }
   const node = audio.createBufferSource(),
     gain = audio.createGain()
-  node.buffer = clips[name]
+  node.buffer = clip
   node.playbackRate.value = rate
-  gain.gain.value = name === 'move' ? 0.78 : 0.46
-  node.connect(gain).connect(audio.destination)
-  node.start()
+  gain.gain.value = volume
+  node.connect(gain).connect(output)
+  node.start(audio.currentTime + delay)
+}
+function playPlacement(player) {
+  const stone = game === 'go'
+  sound(stone ? 'move' : 'wood', player === human ? 1.09 : 0.88, stone ? 0.62 : 0.78)
 }
 function tools() {
   const full = !!document.fullscreenElement
@@ -298,6 +328,7 @@ function draw(animate = false, risk = new Set()) {
   const s = current(),
     board = $('.board')
   const flipped = human === 'b' && game !== 'go'
+  const reply = s.turn === human ? s.last : positions[cursor - 1]?.last
   const targets = moves.filter((m) => m.from === selected).map((m) => m.to)
   board.querySelectorAll('button').forEach((el) => el.remove())
   let html = ''
@@ -309,11 +340,13 @@ function draw(animate = false, risk = new Set()) {
     const name = p
       ? side(s, p[0]) + (game === 'go' ? '' : game === 'xiangqi' ? names[p] : chessNames[p[1]])
       : '空位'
+    const marked = reply?.to === i && p && p[0] !== human
     const classes = [
       'cell',
       (x + y) % 2 ? 'dark' : '',
       selected === i ? 'selected' : '',
       s.last?.to === i ? 'last' : '',
+      marked ? 'opponent-last' : '',
       s.last?.from === i ? 'source' : '',
       targets.includes(i) ? (p ? 'capture' : 'target') : '',
       hint && (hint.to === i || hint.from === i) ? 'hint' : '',
@@ -328,12 +361,14 @@ function draw(animate = false, risk = new Set()) {
       (y + 1) +
       ' 行 ' +
       name +
+      (marked ? '，电脑最近落子' : '') +
       '" class="' +
       classes +
       '" data-pos="' +
       i +
       '">' +
       piece(game, p) +
+      (marked ? '<span class="move-dot" aria-hidden="true"></span>' : '') +
       '</button>'
   }
   board.insertAdjacentHTML('beforeend', html)
@@ -377,7 +412,8 @@ function commit(move) {
     next.result = { winner: human, reason: '你取得了明显优势，电脑认输了！' }
   positions.splice(cursor + 1, Infinity, next)
   cursor++
-  sound('move', move.to === -1 ? 1.4 : next.turn === human ? 0.9 : 1.08)
+  if (move.to === -1) sound('move', 1.4)
+  else playPlacement(before.turn)
   refresh(true)
   if (!next.result) {
     const count = next.taken ? next.taken[before.turn] - before.taken[before.turn] : 0
@@ -454,7 +490,7 @@ function finish() {
   const r = current().result,
     won = r.winner === human,
     drawn = !r.winner
-  sound(drawn ? 'move' : won ? 'win' : 'loss')
+  if (!drawn) sound(won ? 'win' : 'loss', 1, 0.46, 0.22)
   const effects = Array.from(
     { length: 32 },
     (_, i) =>
@@ -501,8 +537,8 @@ stage.addEventListener('click', async (e) => {
     try {
       localStorage.setItem('sound', enabled ? 'on' : 'off')
     } catch {}
-    if (!enabled) audio?.suspend()
-    else {
+    if (output) output.gain.value = enabled ? 1 : 0
+    if (enabled) {
       initAudio()
       sound()
     }
@@ -522,6 +558,7 @@ stage.addEventListener('click', async (e) => {
   switch (a) {
     case 'pick':
       game = arg
+      size = goSizes[0]
       level = 0
       human = 'w'
       setupReturn = null
