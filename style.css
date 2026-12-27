@@ -600,6 +600,36 @@ h2 {
   background: radial-gradient(circle at 35% 25%, #fff 15%, #fffdf4 39%, #dfd9cc 69%, #a69d8a);
   border: 1px solid #c9bd9f;
 }
+.removed-stone {
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+  opacity: 0;
+  animation: take-stone 0.3s ease-out both;
+}
+@keyframes take-stone {
+  0%,
+  16% {
+    opacity: 1;
+    transform: none;
+  }
+  42% {
+    opacity: 1;
+    transform: translateY(-11%) scale(1.07);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-32%) scale(0.25);
+  }
+}
+.shade.after-capture {
+  animation: reveal-result 0.12s ease-out 0.3s backwards;
+}
+@keyframes reveal-result {
+  from {
+    opacity: 0;
+  }
+}
 .man {
   background: linear-gradient(125deg, #ffe4a7, #f5cc87 60%, #d89851);
   border: 0.24cqmin solid #935021;

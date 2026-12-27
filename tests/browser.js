@@ -8,11 +8,20 @@ try {
   // Record real Web Audio starts, without replacing the sounds or the output.
   await p.addInitScript(() => {
     window.notes = []
+    window.removals = []
+    document.addEventListener('animationstart', (e) => {
+      if (e.animationName === 'take-stone')
+        window.removals.push({
+          point: Number(e.target.parentElement.dataset.pos),
+          duration: getComputedStyle(e.target).animationDuration,
+        })
+    })
     const start = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (...args) {
       const result = start.apply(this, args)
       window.notes.push({
         rate: this.playbackRate.value,
+        duration: this.buffer.duration,
         delay: args[0] - this.context.currentTime,
         peak: this.buffer.getChannelData(0).reduce((a, x) => Math.max(a, Math.abs(x)), 0),
       })
@@ -167,6 +176,15 @@ try {
         [[168], 0, 1],
       ],
     ],
+    [
+      'go',
+      [{ to: 0 }, { to: 1 }, { to: 167 }],
+      [
+        [[2], 0, 0],
+        [[13], 0, 0],
+        [[14], 2, 0],
+      ],
+    ],
     ['xiangqi', [{ from: 0, to: 1 }], [[[64, 1], 1, 1]]],
     [
       'xiangqi',
@@ -226,14 +244,31 @@ try {
     await click('pick-' + game)
     await click('start')
     for (const [squares, playerTakes, aiTakes, check = false] of rounds) {
-      await p.evaluate(() => (window.notes.length = 0))
+      await p.evaluate(() => (window.removals.length = window.notes.length = 0))
       for (const i of squares) await cell(i)
       await ready()
+      if (game === 'go' && aiTakes) await p.waitForSelector('.removed-stone', { state: 'detached' })
+      const removed = await p.evaluate(() => window.removals)
+      assert.equal(removed.length, game === 'go' ? playerTakes + aiTakes : 0)
+      assert.ok(removed.every((item) => item.duration === '0.3s'))
+      if (playerTakes === 2) {
+        assert.deepEqual(removed.map((r) => r.point).sort(), [0, 1])
+        await click('undo')
+        await click('redo')
+        assert.equal(await p.locator('.removed-stone').count(), 0)
+      }
       const events = await p.evaluate(() => window.notes)
-      assert.equal(events.length, 2 + playerTakes + aiTakes + Number(check), game)
-      const checks = events.filter((n) => n.rate === 1)
+      const checks = events.filter((n) => n.rate === 1 && n.duration < 0.65)
       assert.equal(checks.length, Number(check))
-      if (check) assert.ok(checks[0].peak > 0.2 && checks[0].delay > (playerTakes ? 0.38 : 0.1))
+      if (check) assert.ok(checks[0].peak > 0.2 && checks[0].delay > (playerTakes ? 0.7 : 0.1))
+      const cues = events.filter((n) => n.duration > 0.65)
+      const expected = []
+      if (playerTakes) expected.push(game === 'go' ? 1.56 : 0.88)
+      if (aiTakes) expected.push(0.75)
+      assert.equal(cues.length, expected.length)
+      cues.forEach((cue, i) => {
+        assert.ok(Math.abs(cue.duration - expected[i]) < 0.03 && cue.delay > 0.13 && cue.peak > 0.15, game)
+      })
       const captures = events.filter((n) => n.delay > 0.08 && n.rate !== 1)
       assert.equal(captures.filter((n) => n.rate > 1).length, playerTakes)
       assert.equal(captures.filter((n) => n.rate < 1).length, aiTakes)

@@ -1,6 +1,7 @@
 import { games, levels, initial, legal, play, other, side, shouldResign } from './rules.js'
 import { icon, piece, grid, names, chessNames } from './art.js'
 import { goSizes, newlyThreatened } from './go.js'
+import { soundNames, moveDuration } from './sounds.js'
 
 const $ = (selector) => document.querySelector(selector)
 const asset = (name) => globalThis.embedded?.[name] || './assets/' + name
@@ -77,7 +78,7 @@ function initAudio() {
       audio = new Context()
       output = audio.createGain()
       output.connect(audio.destination)
-      for (const name of ['move', 'wood', 'take-stone', 'take-wood', 'check', 'win', 'loss']) loadClip(name)
+      for (const name of soundNames) loadClip(name)
     } catch {
       audio = null
       return
@@ -109,14 +110,17 @@ async function sound(name = 'move', rate = 1, volume = 0.16, delay = 0) {
 }
 function playPlacement(player, captures, check) {
   const stone = game === 'go'
-  sound(stone ? 'move' : 'wood', player === human ? 1.09 : 0.88, stone ? 0.62 : 0.78)
+  const mine = player === human
+  sound(stone ? 'move' : 'wood', mine ? 1.09 : 0.88, stone ? 0.62 : 0.78)
   if (captures) {
-    const rate = player === human ? 1.12 : 0.93
-    sound(stone ? 'take-stone' : 'take-wood', rate, 0.56, 0.12)
+    const rate = mine ? 1.12 : 0.93
+    sound(stone ? 'take-stone' : 'take-wood', rate, 0.37, 0.1)
     // Cap the extra rattle so taking a large group never piles up dozens of clips.
-    if (captures > 1) sound('take-stone', rate * 1.13, 0.29, 0.21)
+    if (captures > 1) sound('take-stone', rate * 1.13, 0.23, 0.21)
+    if (mine) sound(stone ? 'go-reward' : 'chess-reward', 1, stone ? 0.7 : 0.86, 0.2)
+    else sound('piece-lost', 1, 0.84, 0.19)
   }
-  if (check) sound('check', 1, 0.55, captures ? 0.45 : 0.17)
+  if (check) sound('check', 1, 0.55, captures ? 0.78 : 0.17)
 }
 function tools() {
   const full = !!document.fullscreenElement
@@ -343,6 +347,10 @@ function draw(animate = false, risk = new Set()) {
   const flipped = human === 'b' && game !== 'go'
   const reply = s.turn === human ? s.last : positions[cursor - 1]?.last
   const targets = moves.filter((m) => m.from === selected).map((m) => m.to)
+  const beforeCapture =
+    animate && game === 'go' && s.last?.captures && !matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? positions[cursor - 1].b
+      : null
   board.querySelectorAll('button').forEach((el) => el.remove())
   let html = ''
   for (let j = 0; j < s.b.length; j++) {
@@ -381,10 +389,16 @@ function draw(animate = false, risk = new Set()) {
       i +
       '">' +
       piece(game, p) +
+      (beforeCapture?.[i] && !p
+        ? '<span class="stone removed-stone ' + beforeCapture[i] + '" aria-hidden="true"></span>'
+        : '') +
       (marked ? '<span class="move-dot" aria-hidden="true"></span>' : '') +
       '</button>'
   }
   board.insertAdjacentHTML('beforeend', html)
+  for (const stone of board.querySelectorAll('.removed-stone')) {
+    stone.addEventListener('animationend', () => stone.remove(), { once: true })
+  }
 }
 function tap(i) {
   const s = current()
@@ -463,7 +477,7 @@ function think(forHint) {
           if (move.to === -1) toast('可以试试停一手')
         } else commit(move)
       },
-      Math.max(0, (forHint ? 80 : s.check ? 980 : 620) + job.start - performance.now()),
+      Math.max(0, (forHint ? 80 : moveDuration(s) * 1000) + job.start - performance.now()),
     )
   }
   async function local() {
@@ -504,7 +518,12 @@ function finish() {
     won = r.winner === human,
     drawn = !r.winner
   if (!drawn)
-    sound(won ? 'win' : 'loss', 1, 0.46, current().check ? 0.93 : current().last?.captures ? 0.6 : 0.22)
+    sound(
+      won ? 'win' : 'loss',
+      1,
+      0.46,
+      current().check || current().last?.captures ? moveDuration(current()) : 0.22,
+    )
   const effects = Array.from(
     { length: 32 },
     (_, i) =>
@@ -530,6 +549,8 @@ function finish() {
       '</div>',
     'result ' + (won ? 'won' : 'lost'),
   )
+  // Let the final captured group leave the board before covering it with the result.
+  if (scene.querySelector('.removed-stone')) overlay.querySelector('.shade').classList.add('after-capture')
   overlay.insertAdjacentHTML(
     'beforeend',
     '<div class="effects ' + (won ? 'win' : 'fall') + '">' + effects + '</div>',
