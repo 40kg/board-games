@@ -115,7 +115,7 @@ export function options(s) {
 }
 // The tutor only reads the current position. It reacts to direct threats, but
 // doesn't search ladders, follow-up cuts or the opponent's best reply.
-function beginnerScore(s, to, { edge, libs, captured, saved, atari, friend, enemy, links, weak }) {
+function beginnerScore(s, to, { edge, libs, captured, saved, atari, friend, enemy, links, weak }, gentle) {
   const { nearby, near } = layout(s.b)
   const x = to % s.cols,
     y = Math.floor(to / s.cols)
@@ -132,6 +132,18 @@ function beginnerScore(s, to, { edge, libs, captured, saved, atari, friend, enem
     if (s.b[point] === s.turn) own = Math.min(own, d2)
     else opp = Math.min(opp, d2)
     if (d2 <= 5) density++
+  }
+
+  if (gentle) {
+    // Play a loose extension instead of finishing a fight. Two-liberty stones
+    // are easy to surround, but never play directly into capture or fill eyes.
+    if (libs < 2 || friend === near[to].length) return -Infinity
+    if (captured || saved || atari) return 0
+    if (own > 10 || (edge === 0 && !friend && !enemy)) return -Infinity
+    const shape = own === 2 || own === 4 || own === 5 ? 5 : friend ? 3 : 1
+    const local = recent <= 5 ? 5 : opp <= 5 ? 2 : 0
+    const exposed = libs === 2 ? 5 : libs === 3 ? 2 : 0
+    return 3 + shape + local + exposed - links - Math.max(0, density - 5)
   }
 
   // Secure liberties first. Do not fill eyes or put a chain in self-atari.
@@ -163,7 +175,7 @@ function beginnerScore(s, to, { edge, libs, captured, saved, atari, friend, enem
   const pressure = enemy && !friend ? 5 : 0
   return line + shape + local + contact + connect + defend - crowd - pressure - (libs === 2 ? 3 : 0)
 }
-function rank(s, to, level) {
+function rank(s, to, level, gentle) {
   const n = place(s, to)
   if (!n) return null
   const { libs, stones } = group(n.b, to)
@@ -196,7 +208,7 @@ function rank(s, to, level) {
   const suicide = libs.size === 1 && !captured
   const score =
     level === 0
-      ? beginnerScore(s, to, { edge, libs: libs.size, captured, saved, atari, friend, enemy, links, weak })
+      ? beginnerScore(s, to, { edge, libs: libs.size, captured, saved, atari, friend, enemy, links, weak }, gentle)
       : captured * 28 +
         saved * 19 +
         atari * 6 +
@@ -209,14 +221,24 @@ function rank(s, to, level) {
         Math.random() * (level === 1 ? 9 : 1.7)
   return { to, score, n, urgent: captured > 0 || saved > 0 }
 }
-function ranked(s, level) {
+function ranked(s, level, gentle = false) {
   return layout(s.b)
-    .points.map((p) => rank(s, p, level))
+    .points.map((p) => rank(s, p, level, gentle))
     .filter(Boolean)
     .sort((a, b) => b.score - a.score)
 }
 export function goAI(s, level) {
-  const moves = ranked(s, level)
+  // Keep the opening intact, then gradually spend more turns on quiet moves.
+  // Count actual placements so passes never advance the difficulty curve.
+  const played = s.seen.length
+  const progress = (played - (s.cols - 1)) / (2 * s.cols)
+  const late = Math.min(1, played / (s.b.length * 0.6))
+  // On 13 lines fights start sooner and there is less room to escape.
+  const quietRate = Math.min(progress, (s.cols === 13 ? 0.9 : 0.76) + 0.09 * late)
+  const gentle = level === 0 && quietRate > 0 && Math.random() < quietRate
+  let moves = ranked(s, level, gentle)
+  // If there is nowhere quiet to extend, keep playing instead of passing early.
+  if (gentle && moves.length && moves[0].score <= 0 && !lateBoard(s)) moves = ranked(s, level)
   // A pass gives the computer a turn. Only agree to score in a settled late position.
   if (s.passes && lateBoard(s) && !moves.some((m) => m.urgent)) return pass
   if (level === 0) {
