@@ -1,9 +1,21 @@
-const points = Array.from({ length: 81 }, (_, i) => i)
-export const near = points.map((i) =>
-  [i - 9, i + 9, i % 9 ? i - 1 : -1, i % 9 < 8 ? i + 1 : -1].filter((j) => j >= 0 && j < 81),
+export const goSizes = [19, 13]
+const layouts = new Map(
+  goSizes.map((size) => {
+    const points = Array.from({ length: size * size }, (_, i) => i)
+    const near = points.map((i) =>
+      [i - size, i + size, i % size ? i - 1 : -1, i % size < size - 1 ? i + 1 : -1].filter(
+        (j) => j >= 0 && j < points.length,
+      ),
+    )
+    return [points.length, { points, near }]
+  }),
 )
+export function layout(b) {
+  return layouts.get(b.length)
+}
 export const pass = { to: -1 }
 export function group(b, i) {
+  const { near } = layout(b)
   const stones = new Set([i]),
     libs = new Set()
   for (const p of stones)
@@ -14,6 +26,7 @@ export function group(b, i) {
   return { stones, libs }
 }
 export function territory(b) {
+  const { near, points } = layout(b)
   const score = { w: 0, b: 5.5 },
     seen = new Set()
   for (const p of points) {
@@ -46,7 +59,8 @@ export function place(s, to) {
     }
     return next
   }
-  if (to < 0 || to >= 81 || s.b[to]) return null
+  if (to < 0 || to >= s.b.length || s.b[to]) return null
+  const { near } = layout(s.b)
   const b = s.b.slice()
   b[to] = color
   let captures = 0
@@ -72,13 +86,17 @@ export function place(s, to) {
   }
 }
 export function options(s) {
+  const { points } = layout(s.b)
   return [...points.filter((to) => place(s, to)).map((to) => ({ to })), pass]
 }
 function rank(s, to, level) {
   const n = place(s, to)
   if (!n) return null
   const { libs, stones } = group(n.b, to)
-  const edge = Math.min(to % 9, 8 - (to % 9), Math.floor(to / 9), 8 - Math.floor(to / 9))
+  const { near } = layout(s.b)
+  const x = to % s.cols,
+    y = Math.floor(to / s.cols)
+  const edge = Math.min(x, s.cols - 1 - x, y, s.rows - 1 - y)
   const captured = n.taken[s.turn] - s.taken[s.turn]
   let saved = 0,
     atari = 0,
@@ -114,23 +132,29 @@ function rank(s, to, level) {
       Math.min(3, libs.size) * 1.6 +
       enemy * 2 +
       friend -
-      Math.abs(edge - 2) * 1.8 +
+      Math.min(Math.abs(edge - 3), Math.abs(edge - 2)) * 1.8 +
       Math.random() * (level === 1 ? 9 : 1.7)
   return { to, score, n }
 }
 function ranked(s, level) {
-  return points
-    .map((p) => rank(s, p, level))
+  return layout(s.b)
+    .points.map((p) => rank(s, p, level))
     .filter(Boolean)
     .sort((a, b) => b.score - a.score)
 }
 export function goAI(s, level) {
   if (s.passes) {
     const score = territory(s.b)
-    if (!level || score[s.turn] > score[s.turn === 'w' ? 'b' : 'w'] || s.seen.length >= 52) return pass
+    if (!level || score[s.turn] > score[s.turn === 'w' ? 'b' : 'w'] || s.seen.length >= s.b.length * 0.65)
+      return pass
   }
   const moves = ranked(s, level)
-  if (!moves.length || (s.seen.length > 40 && moves[0].score < 0) || s.seen.length > 120) return pass
+  if (
+    !moves.length ||
+    (s.seen.length > s.b.length / 2 && moves[0].score < 0) ||
+    s.seen.length > s.b.length * 1.5
+  )
+    return pass
   if (level === 2) {
     const shortlist = moves.slice(0, 10)
     for (const m of shortlist) {

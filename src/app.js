@@ -1,5 +1,6 @@
 import { games, levels, initial, legal, play, other, side, shouldResign } from './rules.js'
 import { icon, piece, grid, names, chessNames } from './art.js'
+import { goSizes } from './go.js'
 
 const $ = (selector) => document.querySelector(selector)
 const asset = (name) => globalThis.embedded?.[name] || './assets/' + name
@@ -10,6 +11,7 @@ const stage = $('#stage'),
 let promotionTo,
   game,
   level = 0,
+  size = goSizes[0],
   human = 'w',
   positions = [],
   cursor = 0,
@@ -132,7 +134,7 @@ function dialog(content, css = '', exit = 'close') {
 }
 const ruleText = {
   go: [
-    '黑棋先行，在 9 路棋盘的交叉点落子。横竖相连的同色棋子是一组，旁边的空点叫「气」。',
+    '可选 19 路标准棋盘或 13 路小棋盘。黑棋先行，落在交叉点上。横竖相连的同色棋子是一组，旁边的空点叫「气」。',
     '堵住对手一组棋的所有气，就能提走它们。不能自杀，也不能让棋盘回到之前的局面。',
     '没有合适的位置时可以停一手。双方连续停手就数目，请先提完死子。每颗在盘棋子和每个单色围住的空点算 1 目，白棋加 5.5 目。',
   ],
@@ -160,47 +162,59 @@ function guide(id = game || 'go') {
     'help',
   )
 }
+function updateSetup() {
+  const active = new Set(['level-' + level, 'size-' + size, 'side-' + human])
+  for (const button of overlay.querySelectorAll('.row button')) {
+    const on = active.has(button.dataset.action)
+    button.classList.toggle('active', on)
+    button.setAttribute('aria-pressed', String(on))
+  }
+  overlay.querySelector('.note').textContent = [
+    '电脑很少主动吃子，明显落后时会认输',
+    '电脑会寻找吃子和进攻的机会',
+    '电脑会预判你的下一步',
+  ][level]
+}
 function setup() {
   const g = games[game]
+  const sizes =
+    game === 'go'
+      ? '<h3>选择棋盘</h3><div class="row sizes">' +
+        goSizes
+          .map((n) => btn('size-' + n, n + ' 路<small>' + (n === 19 ? '标准棋盘' : '小棋盘') + '</small>'))
+          .join('') +
+        '</div>'
+      : ''
   dialog(
     '<h2>' +
       g.name +
-      (game === 'go' ? ' <small>9 路</small>' : '') +
       '</h2><h3>选择难度</h3><div class="row levels">' +
       levels
-        .map((name, i) =>
-          btn(
-            'level-' + i,
-            '<span>' + icon('star').repeat(i + 1) + '</span>' + name,
-            '',
-            i === level ? 'active' : '',
-          ),
-        )
+        .map((name, i) => btn('level-' + i, '<span>' + icon('star').repeat(i + 1) + '</span>' + name))
         .join('') +
-      '</div><h3>选择执子</h3><div class="row sides">' +
+      '</div>' +
+      sizes +
+      '<h3>选择执子</h3><div class="row sides">' +
       g.sides
         .map((name, i) => {
           const c = i ? 'b' : 'w'
           return btn(
             'side-' + c,
             piece(game, game === 'go' ? c : c + 'k') + name + '<small>' + (i ? '后手' : '先手') + '</small>',
-            '',
-            human === c ? 'active' : '',
           )
         })
         .join('') +
-      '</div><div class="note">' +
-      ['电脑很少主动吃子，明显落后时会认输', '电脑会寻找吃子和进攻的机会', '电脑会预判你的下一步'][level] +
-      '</div>' +
+      '</div><div class="note" aria-live="polite"></div>' +
       btn('start', '开始对局', 'play', 'primary'),
-    'setup',
+    game === 'go' ? 'setup go-setup' : 'setup',
     'cancel',
   )
+  updateSetup()
 }
 function start() {
   stop()
   overlay.innerHTML = ''
-  positions = [initial(game)]
+  positions = [initial(game, size)]
   cursor = 0
   setupReturn = null
   stage.classList.add('playing')
@@ -243,8 +257,11 @@ function render(animate = false) {
   const control = (a, title, sym, disabled = false) =>
     '<button data-action="' + a + '" ' + (disabled ? 'disabled' : '') + '>' + icon(sym) + title + '</button>'
   scene.innerHTML =
-    '<div class="match"><aside class="info"><h2>' +
+    '<div class="match ' +
+    game +
+    '-match"><aside class="info"><h2>' +
     g.name +
+    (game === 'go' ? '<small>' + s.cols + ' 路</small>' : '') +
     '</h2><p>' +
     levels[level] +
     ' · 第 ' +
@@ -259,11 +276,11 @@ function render(animate = false) {
     '<div class="board ' +
     game +
     '" style="--cols:' +
-    g.cols +
+    s.cols +
     ';--rows:' +
-    g.rows +
+    s.rows +
     '">' +
-    grid(game) +
+    grid(s) +
     '</div>' +
     '<aside class="actions">' +
     control('undo', '悔棋', 'undo', !undo) +
@@ -276,7 +293,6 @@ function render(animate = false) {
 }
 function draw(animate = false) {
   const s = current(),
-    g = games[game],
     board = $('.board')
   const flipped = human === 'b' && game !== 'go'
   const targets = moves.filter((m) => m.from === selected).map((m) => m.to)
@@ -285,8 +301,8 @@ function draw(animate = false) {
   for (let j = 0; j < s.b.length; j++) {
     const i = flipped ? s.b.length - j - 1 : j,
       p = s.b[i],
-      x = i % g.cols,
-      y = Math.floor(i / g.cols)
+      x = i % s.cols,
+      y = Math.floor(i / s.cols)
     const name = p
       ? side(s, p[0]) + (game === 'go' ? '' : game === 'xiangqi' ? names[p] : chessNames[p[1]])
       : '空位'
@@ -509,19 +525,23 @@ stage.addEventListener('click', async (e) => {
       break
     case 'level':
       level = +arg
-      setup()
+      updateSetup()
+      break
+    case 'size':
+      size = +arg
+      updateSetup()
       break
     case 'side':
       human = arg
-      setup()
+      updateSetup()
       break
     case 'change':
-      setupReturn = { human, level }
+      setupReturn = { human, level, size }
       setup()
       break
     case 'cancel':
       if (setupReturn) {
-        ;({ human, level } = setupReturn)
+        ;({ human, level, size } = setupReturn)
         setupReturn = null
         menu()
       } else {

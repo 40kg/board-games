@@ -60,14 +60,14 @@ export function piece(game, p) {
     '<path d="M13 35h24l4 6v3H9v-3ZM11 41h28"/></svg>'
   )
 }
-export function grid(game) {
+export function grid({ game, cols, rows }) {
   if (game === 'chess') return ''
   const xq = game === 'xiangqi'
   let lines = '',
     marks = ''
-  for (let x = 0; x < 9; x++) {
-    lines += 'M' + x + ' 0v' + (xq ? (x === 0 || x === 8 ? '9' : '4m0 1v4') : '8')
-    lines += 'M0 ' + x + 'h8'
+  for (let x = 0; x < cols; x++) {
+    lines += 'M' + x + ' 0v' + (xq && x > 0 && x < cols - 1 ? '4m0 1v4' : rows - 1)
+    lines += 'M0 ' + x + 'h' + (cols - 1)
   }
   if (xq) {
     lines += 'M0 9h8M3 0l2 2M5 0 3 2M3 7l2 2M5 7 3 9'
@@ -79,18 +79,19 @@ export function grid(game) {
               lines += 'M' + (x + a * 0.21) + ' ' + (y + d * 0.075) + 'h' + -a * 0.135 + 'v' + d * 0.135
       }
     marks = '<text x="1.05" y="4.75">楚 河</text><text x="5.1" y="4.75">汉 界</text>'
-  } else
-    for (const [x, y] of [
-      [2, 2],
-      [6, 2],
-      [4, 4],
-      [2, 6],
-      [6, 6],
-    ])
-      marks += '<circle cx="' + x + '" cy="' + y + '" r=".069"/>'
+  } else {
+    const mid = (cols - 1) / 2
+    for (const x of [3, mid, cols - 4])
+      for (const y of [3, mid, cols - 4]) {
+        if (cols === 13 && (x === mid) !== (y === mid)) continue
+        marks += '<circle cx="' + x + '" cy="' + y + '" r=".092"/>'
+      }
+  }
   return (
-    '<svg class="lines" viewBox="-.5 -.5 9 ' +
-    (xq ? 10 : 9) +
+    '<svg class="lines" viewBox="-.5 -.5 ' +
+    cols +
+    ' ' +
+    rows +
     '" preserveAspectRatio="none"><path fill="none" stroke="currentColor" stroke-width=".025" d="' +
     lines +
     '"/>' +

@@ -1,10 +1,10 @@
 import { Chess, SQUARES } from './vendor/chess.js'
 import { startXQ, legalXQ, xMove, threatened } from './xiangqi.js'
-import { options, place } from './go.js'
+import { goSizes, options, place } from './go.js'
 
 // Internal w always means the first side (black stones, red pieces or white).
 export const games = {
-  go: { name: '围棋', sides: ['黑棋', '白棋'], cols: 9, rows: 9 },
+  go: { name: '围棋', sides: ['黑棋', '白棋'] },
   xiangqi: { name: '中国象棋', sides: ['红方', '黑方'], cols: 9, rows: 10 },
   chess: { name: '国际象棋', sides: ['白方', '黑方'], cols: 8, rows: 8 },
 }
@@ -25,9 +25,21 @@ const board = (c) =>
     .flat()
     .map((p) => (p ? p.color + p.type : ''))
 const key = (s) => (s.game === 'chess' ? s.fen.split(' ').slice(0, 4).join(' ') : s.turn + s.b.join(','))
-export function initial(game) {
-  const s = { game, turn: 'w', ply: 0, quiet: 0, check: false }
-  if (game === 'go') return { ...s, b: Array(81).fill(''), taken: { w: 0, b: 0 }, passes: 0, seen: [] }
+export function initial(game, size = goSizes[0]) {
+  const { cols, rows } = games[game]
+  const s = { game, cols, rows, turn: 'w', ply: 0, quiet: 0, check: false }
+  if (game === 'go') {
+    if (!goSizes.includes(size)) throw new RangeError('Unsupported Go board size')
+    return {
+      ...s,
+      cols: size,
+      rows: size,
+      b: Array(size * size).fill(''),
+      taken: { w: 0, b: 0 },
+      passes: 0,
+      seen: [],
+    }
+  }
   if (game === 'chess') {
     const c = new Chess()
     s.b = board(c)

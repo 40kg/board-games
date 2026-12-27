@@ -6,8 +6,8 @@ import { legalXQ, xMove, threatened } from '../src/xiangqi.js'
 import { choose } from '../src/ai.js'
 import { Chess } from '../src/vendor/chess.js'
 
-function position(game, white, black) {
-  const s = initial(game)
+function position(size, white, black) {
+  const s = initial('go', size)
   s.b.fill('')
   for (const i of white) s.b[i] = 'w'
   for (const i of black) s.b[i] = 'b'
@@ -18,27 +18,39 @@ function advance(s, from, to, promotion) {
   assert.ok(m, 'Expected legal move ' + from + '→' + to)
   return play(s, m)
 }
-test('Go captures chains and rejects suicide, occupied points and ko', () => {
-  const s = position('go', [2, 9], [0, 1])
-  const n = place(s, 10)
-  assert.equal(n.taken.w, 2)
-  assert.equal(s.b[0], 'b')
-  assert.equal(place(s, 1), null)
-  assert.equal(place(position('go', [], [1, 9]), 0), null)
-  const ko = position('go', [1, 9, 19], [10, 2, 12, 20])
-  ko.seen.push(ko.b.map((p) => p || '.').join(''))
-  const taken = place(ko, 11)
-  assert.equal(taken.taken.w, 1)
-  assert.equal(place(taken, 10), null)
-})
-test('Go counts area with komi only after consecutive passes', () => {
-  const s = position('go', [1, 9], [71, 79])
-  assert.deepEqual(territory(s.b), { w: 3, b: 8.5 })
-  const after = play(play(s, pass), { to: 40 })
-  assert.equal(after.passes, 0)
-  assert.equal(play(after, pass).result, undefined)
-  assert.equal(play(play(s, pass), pass).result.winner, 'b')
-})
+for (const size of [13, 19]) {
+  test(size + 'x' + size + ' captures chains and rejects suicide, occupied points and ko', () => {
+    const s = position(size, [2, size], [0, 1])
+    const n = place(s, size + 1)
+    assert.equal(n.taken.w, 2)
+    assert.equal(s.b[0], 'b')
+    assert.equal(place(s, 1), null)
+    assert.equal(place(position(size, [], [1, size]), 0), null)
+    const ko = position(size, [1, size, 2 * size + 1], [size + 1, 2, size + 3, 2 * size + 2])
+    ko.seen.push(ko.b.map((p) => p || '.').join(''))
+    const taken = place(ko, size + 2)
+    assert.equal(taken.taken.w, 1)
+    assert.equal(place(taken, size + 1), null)
+  })
+  test(size + 'x' + size + ' counts area with komi only after consecutive passes', () => {
+    const last = size * size - 1
+    const s = position(size, [1, size], [last - size, last - 1])
+    assert.deepEqual(territory(s.b), { w: 3, b: 8.5 })
+    const after = play(play(s, pass), { to: 40 })
+    assert.equal(after.passes, 0)
+    assert.equal(play(after, pass).result, undefined)
+    assert.equal(play(play(s, pass), pass).result.winner, 'b')
+  })
+  test(size + 'x' + size + ' offers the full board to all levels', () => {
+    const s = initial('go', size)
+    assert.equal(legal(s).length, size * size + 1)
+    for (const level of [0, 1, 2]) {
+      const n = play(s, { to: size * size - 1 })
+      const move = choose(n, level)
+      assert.ok(move.to >= 0 && place(n, move.to))
+    }
+  })
+}
 test('Xiangqi move counts at depths 1, 2, 3', () => {
   function count(b, c, d) {
     if (!d) return 1

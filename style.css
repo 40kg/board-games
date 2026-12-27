@@ -291,8 +291,24 @@ h1 {
 h2 {
   font-size: 6cqh;
 }
-.panel h2 small {
+.info h2 small {
   font: 600 0.45em sans-serif;
+  margin-left: 0.45em;
+}
+.go-setup {
+  padding-block: 3.2cqh;
+  gap: 2.1cqh;
+}
+.match.go-match {
+  --board: min(94cqh, 63cqw);
+  --rail: min(15.5cqw, max(110px, 26cqh));
+  gap: min(1.9cqw, 4cqh);
+}
+.go-match .player {
+  gap: 0.3em;
+}
+.go-match .player small {
+  font-size: 0.62em;
 }
 .panel p {
   line-height: 1.6;
@@ -353,7 +369,8 @@ h2 {
 .sides button {
   height: 10cqh;
 }
-.sides small {
+.sides small,
+.sizes small {
   opacity: 0.78;
   font-size: 0.72em;
 }
@@ -742,6 +759,11 @@ h2 {
   }
 }
 @container (height < 460px) {
+  .panel.go-setup {
+    width: min(90cqw, 98cqh);
+    gap: 1.8cqh;
+    padding-block: 2.5cqh;
+  }
   .panel {
     gap: 2.1cqh;
     padding: 4cqh;
