@@ -207,7 +207,7 @@ function rank(s, to, level) {
         friend -
         Math.min(Math.abs(edge - 3), Math.abs(edge - 2)) * 1.8 +
         Math.random() * (level === 1 ? 9 : 1.7)
-  return { to, score, n }
+  return { to, score, n, urgent: captured > 0 || saved > 0 }
 }
 function ranked(s, level) {
   return layout(s.b)
@@ -216,12 +216,9 @@ function ranked(s, level) {
     .sort((a, b) => b.score - a.score)
 }
 export function goAI(s, level) {
-  if (s.passes) {
-    const score = territory(s.b)
-    if (!level || score[s.turn] > score[s.turn === 'w' ? 'b' : 'w'] || s.seen.length >= s.b.length * 0.65)
-      return pass
-  }
   const moves = ranked(s, level)
+  // A pass gives the computer a turn. Only agree to score in a settled late position.
+  if (s.passes && lateBoard(s) && !moves.some((m) => m.urgent)) return pass
   if (level === 0) {
     if (!moves.length || moves[0].score <= 0) return pass
     const similar = moves.filter((m) => m.score > 0 && m.score >= moves[0].score - 1)
@@ -242,4 +239,7 @@ export function goAI(s, level) {
     return { to: shortlist.sort((a, b) => b.score - a.score)[0].to }
   }
   return { to: moves[0].to }
+}
+export function lateBoard(s) {
+  return s.b.filter(Boolean).length >= s.b.length * 0.6
 }

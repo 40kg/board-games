@@ -1,6 +1,6 @@
 import { Chess, SQUARES } from './vendor/chess.js'
 import { startXQ, legalXQ, xMove, threatened } from './xiangqi.js'
-import { goSizes, options, place } from './go.js'
+import { goSizes, lateBoard, options, place } from './go.js'
 
 // Internal w always means the first side (black stones, red pieces or white).
 export const games = {
@@ -59,12 +59,17 @@ export function legal(s) {
 // Only apply moves from the current legal list. Save immutable positions for undo.
 export function play(s, m) {
   let n = { ...s, turn: other(s.turn) }
-  if (s.game === 'go') n = place(s, m.to)
-  else {
+  let captures = 0
+  if (s.game === 'go') {
+    n = place(s, m.to)
+    captures = n.taken[s.turn] - s.taken[s.turn]
+  } else {
     let stuck, draw
     if (s.game === 'chess') {
       const c = new Chess(s.fen)
-      c.move({ from: SQUARES[m.from], to: SQUARES[m.to], promotion: m.promotion })
+      const move = c.move({ from: SQUARES[m.from], to: SQUARES[m.to], promotion: m.promotion })
+      // En passant captures a pawn on a different square from the destination.
+      captures = move.captured ? 1 : 0
       n.fen = c.fen()
       n.b = board(c)
       n.check = c.inCheck()
@@ -77,10 +82,11 @@ export function play(s, m) {
             ? '五十回合无进展'
             : ''
     } else {
+      captures = s.b[m.to] ? 1 : 0
       n.b = xMove(s.b, m)
       n.check = threatened(n.b, n.turn)
       stuck = !legalXQ(n.b, n.turn).length
-      n.quiet = s.b[m.to] ? 0 : s.quiet + 1
+      n.quiet = captures ? 0 : s.quiet + 1
       if (n.quiet >= 120) draw = '六十回合未吃子'
     }
     const id = key(n)
@@ -89,12 +95,11 @@ export function play(s, m) {
     if (stuck) n.result = { winner: s.turn, reason: n.check ? '将死对方' : '困毙对方' }
     else if (draw) n.result = { winner: null, reason: draw }
   }
-  return { ...n, last: m, ply: s.ply + 1 }
+  return { ...n, last: { ...m, captures }, ply: s.ply + 1 }
 }
 export function shouldResign(s, human) {
-  return (
-    !s.result &&
-    s.turn !== human &&
-    (s.game === 'go' ? s.taken[human] - s.taken[s.turn] >= 5 : material(s.b, human, s.game) >= 6)
-  )
+  if (s.result || s.turn === human) return false
+  if (s.game !== 'go') return material(s.b, human, s.game) >= 6
+  // Count stones still on the board, excluding captured stones and passes.
+  return !s.passes && s.taken[human] - s.taken[s.turn] >= 5 && lateBoard(s)
 }

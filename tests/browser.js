@@ -13,6 +13,7 @@ try {
       const result = start.apply(this, args)
       window.notes.push({
         rate: this.playbackRate.value,
+        delay: args[0] - this.context.currentTime,
         peak: this.buffer.getChannelData(0).reduce((a, x) => Math.max(a, Math.abs(x)), 0),
       })
       return result
@@ -62,13 +63,14 @@ try {
   assert.equal(await p.locator('.cell').count(), 361)
   assert.equal(await p.locator('.lines circle').count(), 9)
   await click('pass')
-  await wait('.lost')
-  await wait('.effects')
-  await click('close')
+  await ready()
+  assert.equal(await p.locator('.cell .stone').count(), 1)
+  assert.equal(await p.locator('.result').count(), 0)
   await click('undo')
+  assert.equal(await p.locator('.cell .stone').count(), 0)
   await click('redo')
-  await wait('.lost')
-  await click('start')
+  await wait('.opponent-last.last .move-dot')
+  await click('undo')
   await cell(360)
   await ready()
   await wait('.opponent-last.last .move-dot')
@@ -129,7 +131,7 @@ try {
     }
     await ready()
     await wait('.opponent-last.last .move-dot')
-    const notes = await p.evaluate(() => window.notes)
+    const notes = await p.evaluate(() => window.notes.filter((n) => n.delay < 0.05))
     assert.equal(notes.length, 2)
     assert.ok(notes.every((note) => note.peak > 0.2))
     assert.ok(notes[0].rate > notes[1].rate)
@@ -153,6 +155,92 @@ try {
   await wait('.won')
   await wait('.effects.win')
   await click('home')
+  // Replay legal replies so both sides get a capture in each game, independently
+  // of which moves the real AI happens to choose in the tests above.
+  for (const [game, replies, rounds] of [
+    [
+      'go',
+      [{ to: 0 }, { to: 167 }, { to: 155 }],
+      [
+        [[1], 0, 0],
+        [[13], 1, 0],
+        [[168], 0, 1],
+      ],
+    ],
+    ['xiangqi', [{ from: 0, to: 1 }], [[[64, 1], 1, 1]]],
+    [
+      'xiangqi',
+      [
+        { from: 2, to: 22 },
+        { from: 4, to: 13 },
+      ],
+      [
+        [[54, 45], 0, 0],
+        [[64, 1], 1, 0, true],
+      ],
+    ],
+    [
+      'xiangqi',
+      [
+        { from: 0, to: 9 },
+        { from: 2, to: 22 },
+      ],
+      [
+        [[64, 46], 0, 0],
+        [[46, 49], 0, 0, true],
+      ],
+    ],
+    [
+      'chess',
+      [
+        { from: 12, to: 28 },
+        { from: 3, to: 39 },
+      ],
+      [
+        [[53, 45], 0, 0],
+        [[52, 36], 0, 0, true],
+      ],
+    ],
+    [
+      'chess',
+      [
+        { from: 11, to: 27 },
+        { from: 3, to: 27 },
+      ],
+      [
+        [[52, 36], 0, 0],
+        [[36, 27], 1, 1],
+      ],
+    ],
+  ]) {
+    await p.evaluate((queue) => {
+      const Original = window.Worker
+      window.Worker = class {
+        postMessage() {
+          this.onmessage({ data: queue.shift() })
+          if (!queue.length) window.Worker = Original
+        }
+        terminate() {}
+      }
+    }, replies)
+    await click('pick-' + game)
+    await click('start')
+    for (const [squares, playerTakes, aiTakes, check = false] of rounds) {
+      await p.evaluate(() => (window.notes.length = 0))
+      for (const i of squares) await cell(i)
+      await ready()
+      const events = await p.evaluate(() => window.notes)
+      assert.equal(events.length, 2 + playerTakes + aiTakes + Number(check), game)
+      const checks = events.filter((n) => n.rate === 1)
+      assert.equal(checks.length, Number(check))
+      if (check) assert.ok(checks[0].peak > 0.2 && checks[0].delay > (playerTakes ? 0.38 : 0.1))
+      const captures = events.filter((n) => n.delay > 0.08 && n.rate !== 1)
+      assert.equal(captures.filter((n) => n.rate > 1).length, playerTakes)
+      assert.equal(captures.filter((n) => n.rate < 1).length, aiTakes)
+      assert.ok(captures.every((n) => n.peak > 0.2))
+    }
+    await leave()
+  }
   assert.deepEqual(errors, [])
   console.log(
     'OK: portrait, landscape, guides, settings, sound, all games and levels, AI first, hints, undo/redo, restart, results',

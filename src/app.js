@@ -77,7 +77,7 @@ function initAudio() {
       audio = new Context()
       output = audio.createGain()
       output.connect(audio.destination)
-      for (const name of ['move', 'wood', 'win', 'loss']) loadClip(name)
+      for (const name of ['move', 'wood', 'take-stone', 'take-wood', 'check', 'win', 'loss']) loadClip(name)
     } catch {
       audio = null
       return
@@ -90,6 +90,8 @@ async function sound(name = 'move', rate = 1, volume = 0.16, delay = 0) {
   const clip = audio && (await loadClip(name))
   if (!enabled) return
   if (!clip) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay * 1000))
+    if (!enabled) return
     const fallback = new Audio(asset(name + '.mp3'))
     fallback.volume = volume
     fallback.preservesPitch = false
@@ -105,9 +107,16 @@ async function sound(name = 'move', rate = 1, volume = 0.16, delay = 0) {
   node.connect(gain).connect(output)
   node.start(audio.currentTime + delay)
 }
-function playPlacement(player) {
+function playPlacement(player, captures, check) {
   const stone = game === 'go'
   sound(stone ? 'move' : 'wood', player === human ? 1.09 : 0.88, stone ? 0.62 : 0.78)
+  if (captures) {
+    const rate = player === human ? 1.12 : 0.93
+    sound(stone ? 'take-stone' : 'take-wood', rate, 0.56, 0.12)
+    // Cap the extra rattle so taking a large group never piles up dozens of clips.
+    if (captures > 1) sound('take-stone', rate * 1.13, 0.29, 0.21)
+  }
+  if (check) sound('check', 1, 0.55, captures ? 0.45 : 0.17)
 }
 function tools() {
   const full = !!document.fullscreenElement
@@ -166,7 +175,7 @@ const ruleText = {
   go: [
     '可选 19 路标准棋盘或 13 路小棋盘。黑棋先行，落在交叉点上。横竖相连的同色棋子是一组，旁边的空点叫「气」。',
     '堵住对手一组棋的所有气，就能提走它们。不能自杀，也不能让棋盘回到之前的局面。',
-    '没有合适的位置时可以停一手。双方连续停手就数目，请先提完死子。每颗在盘棋子和每个单色围住的空点算 1 目，白棋加 5.5 目。',
+    '停一手就是这回合不落子，换对方走。双方连续停手才会计分，请先提完死子。每颗在盘棋子和每个单色围住的空点算 1 目，白棋加 5.5 目。',
   ],
   xiangqi: [
     '红方先行。点自己的棋子，再点亮起的位置。让对方的将或帅无法逃脱，或者让对方无棋可走，就赢了。',
@@ -287,6 +296,10 @@ function render(animate = false) {
               ? '红圈只剩一口气'
               : '轮到你了'
   const undo = cursor > (human === 'w' ? 0 : 1)
+  const passLabel =
+    s.passes === 1 && s.turn === human
+      ? '<span>停手计分<small>电脑已停手</small></span>'
+      : '<span>停一手<small>双方连续停手后计分</small></span>'
   const control = (a, title, sym, disabled = false) =>
     '<button data-action="' + a + '" ' + (disabled ? 'disabled' : '') + '>' + icon(sym) + title + '</button>'
   scene.innerHTML =
@@ -317,9 +330,9 @@ function render(animate = false) {
     '</div>' +
     '<aside class="actions">' +
     control('undo', '悔棋', 'undo', !undo) +
-    control('redo', '重做', 'redo', cursor === positions.length - 1) +
+    control('redo', '恢复', 'redo', cursor === positions.length - 1) +
     control('hint', '提示', 'hint', s.turn !== human || s.result) +
-    (s.taken ? control('pass', '停一手', 'pass', s.turn !== human || s.result) : '') +
+    (s.taken ? control('pass', passLabel, 'pass', s.turn !== human || s.result) : '') +
     control('menu', '菜单', 'menu') +
     '</aside></div>'
   draw(animate, risk)
@@ -413,11 +426,11 @@ function commit(move) {
   positions.splice(cursor + 1, Infinity, next)
   cursor++
   if (move.to === -1) sound('move', 1.4)
-  else playPlacement(before.turn)
+  else playPlacement(before.turn, next.last.captures, next.check)
   refresh(true)
   if (!next.result) {
-    const count = next.taken ? next.taken[before.turn] - before.taken[before.turn] : 0
-    if (count) toast((before.turn === human ? '你' : '电脑') + '提走了 ' + count + ' 子')
+    const count = next.last.captures
+    if (next.taken && count) toast((before.turn === human ? '你' : '电脑') + '提走了 ' + count + ' 子')
     if (next.check && next.turn !== human) toast('将军！')
   }
 }
@@ -450,7 +463,7 @@ function think(forHint) {
           if (move.to === -1) toast('可以试试停一手')
         } else commit(move)
       },
-      Math.max(0, (forHint ? 80 : 620) + job.start - performance.now()),
+      Math.max(0, (forHint ? 80 : s.check ? 980 : 620) + job.start - performance.now()),
     )
   }
   async function local() {
@@ -490,7 +503,8 @@ function finish() {
   const r = current().result,
     won = r.winner === human,
     drawn = !r.winner
-  if (!drawn) sound(won ? 'win' : 'loss', 1, 0.46, 0.22)
+  if (!drawn)
+    sound(won ? 'win' : 'loss', 1, 0.46, current().check ? 0.93 : current().last?.captures ? 0.6 : 0.22)
   const effects = Array.from(
     { length: 32 },
     (_, i) =>
@@ -554,7 +568,7 @@ stage.addEventListener('click', async (e) => {
     }
     return
   }
-  if (a !== 'pass' && a !== 'promote') sound('move', 1.55)
+  if (a !== 'pass' && a !== 'score' && a !== 'promote') sound('move', 1.55)
   switch (a) {
     case 'pick':
       game = arg
@@ -603,6 +617,17 @@ stage.addEventListener('click', async (e) => {
       think(true)
       break
     case 'pass':
+      if (current().passes === 1) {
+        dialog(
+          '<h2>结束对局？</h2><p>电脑刚刚停了一手。你也停手，就会结束对局并计分。</p><div class="row">' +
+            btn('close', '继续下棋') +
+            btn('score', '停手计分', '', 'primary') +
+            '</div>',
+        )
+      } else commit({ to: -1 })
+      break
+    case 'score':
+      close()
       commit({ to: -1 })
       break
     case 'promote':

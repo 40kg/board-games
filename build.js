@@ -17,7 +17,8 @@ async function bundle(file) {
 }
 const assets = {}
 for (const id of ['chess', 'go', 'xiangqi']) assets[id + '.webp'] = data(id + '.webp', 'image/webp')
-for (const name of ['move', 'wood', 'win', 'loss']) assets[name + '.mp3'] = data(name + '.mp3', 'audio/mpeg')
+for (const name of ['move', 'wood', 'take-stone', 'take-wood', 'check', 'win', 'loss'])
+  assets[name + '.mp3'] = data(name + '.mp3', 'audio/mpeg')
 const css = read('style.css')
   .replace('assets/brush.woff2', data('brush.woff2', 'font/woff2'))
   .replace('assets/valley.webp', data('valley.webp', 'image/webp'))

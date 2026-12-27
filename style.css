@@ -494,6 +494,21 @@ h2 {
   height: 9.2cqh;
   border-radius: 2.3cqh;
 }
+.actions [data-action='pass'] {
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0.1em;
+}
+.actions [data-action='pass'] span {
+  display: contents;
+}
+.actions [data-action='pass'] small {
+  flex-basis: 100%;
+  font-size: 0.58em;
+  line-height: 1.18;
+  color: #73502e;
+  font-weight: 500;
+}
 .board {
   width: var(--board);
   height: var(--board);

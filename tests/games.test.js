@@ -23,6 +23,7 @@ for (const size of [13, 19]) {
     const s = position(size, [2, size], [0, 1])
     const n = place(s, size + 1)
     assert.equal(n.taken.w, 2)
+    assert.equal(play(s, { to: size + 1 }).last.captures, 2)
     assert.equal(s.b[0], 'b')
     assert.equal(place(s, 1), null)
     assert.equal(place(position(size, [], [1, size]), 0), null)
@@ -31,6 +32,35 @@ for (const size of [13, 19]) {
     const taken = place(ko, size + 2)
     assert.equal(taken.taken.w, 1)
     assert.equal(place(taken, size + 1), null)
+  })
+  test(size + 'x' + size + ' opening pass yields a move at every difficulty', () => {
+    for (const level of [0, 1, 2]) {
+      for (const start of [initial('go', size), play(initial('go', size), { to: 3 * size + 3 })]) {
+        const s = play(start, pass)
+        assert.equal(s.last.captures, 0)
+        const m = choose(s, level)
+        assert.ok(m.to >= 0)
+        const next = play(s, m)
+        assert.equal(next.passes, 0)
+        assert.equal(next.result, undefined)
+      }
+    }
+  })
+  test(size + 'x' + size + ' beginner waits for 60% occupancy and a net five captures', () => {
+    const s = initial('go', size)
+    s.turn = 'b'
+    s.ply = size * size
+    s.taken = { w: 20, b: 2 }
+    const min = Math.ceil(size * size * 0.6)
+    s.b.fill('w', 0, min - 1)
+    assert.equal(shouldResign(s, 'w'), false)
+    s.b[min - 1] = 'b'
+    s.taken.w = 6
+    assert.equal(shouldResign(s, 'w'), false)
+    s.taken.w = 7
+    assert.equal(shouldResign(s, 'w'), true)
+    assert.equal(shouldResign({ ...s, passes: 1 }, 'w'), false)
+    assert.equal(shouldResign({ ...s, result: { winner: 'b' } }, 'w'), false)
   })
   test(size + 'x' + size + ' counts area with komi only after consecutive passes', () => {
     const last = size * size - 1
@@ -60,6 +90,32 @@ test('Xiangqi move counts at depths 1, 2, 3', () => {
     [1, 2, 3].map((d) => count(initial('xiangqi').b, 'w', d)),
     [44, 1920, 79666],
   )
+})
+test('Captures and recaptures are distinguished from quiet moves', () => {
+  for (const [game, round] of [
+    [
+      'xiangqi',
+      [
+        [64, 1],
+        [0, 1],
+      ],
+    ],
+    [
+      'chess',
+      [
+        [52, 36],
+        [11, 27],
+        [36, 27],
+        [3, 27],
+      ],
+    ],
+  ]) {
+    let s = initial(game)
+    for (const [index, m] of round.entries()) {
+      s = advance(s, ...m)
+      assert.equal(s.last.captures, index >= round.length - 2 ? 1 : 0)
+    }
+  }
 })
 test('Xiangqi flying generals and horse leg', () => {
   const b = Array(90).fill('')
@@ -114,9 +170,11 @@ test('Chess castling, en passant and four promotion choices', () => {
   ])
     s = advance(s, ...m)
   assert.equal(s.b[27], '')
+  assert.equal(s.last.captures, 1)
   s = { ...initial('chess'), fen: '4k3/P7/8/8/8/8/8/4K2R w K - 0 1' }
   assert.equal(legal(s).filter((m) => m.from === 8).length, 4)
   assert.equal(advance(s, 60, 62).b[61], 'wr')
+  assert.equal(advance(s, 60, 62).last.captures, 0)
   assert.equal(new Chess(advance(s, 8, 0, 'n').fen).get('a8').type, 'n')
 })
 test('Beginner concession only favors human', () => {
