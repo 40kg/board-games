@@ -7,7 +7,19 @@ const layouts = new Map(
         (j) => j >= 0 && j < points.length,
       ),
     )
-    return [points.length, { points, near }]
+    const nearby = points.map((i) => {
+      const area = []
+      const x = i % size,
+        y = Math.floor(i / size)
+      for (let dx = -3; dx <= 3; dx++)
+        for (let dy = -3; dy <= 3; dy++) {
+          const d2 = dx * dx + dy * dy
+          if (d2 && d2 <= 10 && x + dx >= 0 && x + dx < size && y + dy >= 0 && y + dy < size)
+            area.push({ point: i + dy * size + dx, d2 })
+        }
+      return area
+    })
+    return [points.length, { points, near, nearby }]
   }),
 )
 export function layout(b) {
@@ -24,6 +36,18 @@ export function group(b, i) {
       else if (!b[q]) libs.add(q)
     }
   return { stones, libs }
+}
+// Only flag chains threatened by the latest move. The player still decides
+// whether to extend, capture a surrounding stone, or give up the chain.
+export function newlyThreatened(s) {
+  const risk = new Set()
+  if (!s.last || s.last.to < 0 || s.result) return risk
+  for (const p of layout(s.b).near[s.last.to]) {
+    if (s.b[p] !== s.turn || risk.has(p)) continue
+    const chain = group(s.b, p)
+    if (chain.libs.size === 1) for (const k of chain.stones) risk.add(k)
+  }
+  return risk
 }
 export function territory(b) {
   const { near, points } = layout(b)
@@ -89,6 +113,56 @@ export function options(s) {
   const { points } = layout(s.b)
   return [...points.filter((to) => place(s, to)).map((to) => ({ to })), pass]
 }
+// The tutor only reads the current position. It reacts to direct threats, but
+// doesn't search ladders, follow-up cuts or the opponent's best reply.
+function beginnerScore(s, to, { edge, libs, captured, saved, atari, friend, enemy, links, weak }) {
+  const { nearby, near } = layout(s.b)
+  const x = to % s.cols,
+    y = Math.floor(to / s.cols)
+  const u = Math.min(x, s.cols - 1 - x),
+    v = Math.min(y, s.rows - 1 - y)
+  const last = s.last?.to
+  let own = Infinity,
+    opp = Infinity,
+    recent = Infinity,
+    density = 0
+  for (const { point, d2 } of nearby[to]) {
+    if (!s.b[point]) continue
+    if (point === last) recent = d2
+    if (s.b[point] === s.turn) own = Math.min(own, d2)
+    else opp = Math.min(opp, d2)
+    if (d2 <= 5) density++
+  }
+
+  // Secure liberties first. Do not fill eyes or put a chain in self-atari.
+  if (captured || (saved && (saved > 1 || links > 1 || libs >= 3)))
+    return 60 + saved * 14 + captured * 12 + Math.min(4, libs) + (recent <= 4 ? 2 : 0)
+  if (libs < 2 || friend === near[to].length) return -Infinity
+  // A lone stone that can only run into two liberties is expendable.
+  if (saved) return 18
+  if (weak && libs >= 3 && (recent <= 5 || links > 1)) return 42 + Math.min(4, libs) + links
+  if (atari && own <= 2 && recent <= 5 && libs >= 3) return 35 + Math.min(3, atari)
+  if (friend && recent === 2 && libs >= 4) return 30 + Math.min(2, edge)
+
+  // Unoccupied corners: 4-4, 3-4 or 4-3. Defend first if approached.
+  if (Math.max(u, v) === 3 && edge >= 2 && own > 10 && opp > 10) return edge === 3 ? 27 : 26
+  if (own > 10 && opp > 10) return -Infinity
+  if (edge === 0 && !(friend && enemy)) return -Infinity
+  if (opp > 10 && (friend || density >= 3)) return -Infinity
+  if (own > 10 && (enemy || density >= 3)) return -Infinity
+
+  // Develop by a short jump, diagonal or knight's move. Prefer the unsettled
+  // area around the last play, and leave well-connected groups alone.
+  const line = [-6, 0, 7, 7, 4][edge] ?? 2
+  const shape = { 1: 1, 2: 4, 4: 6, 5: 6, 8: 2, 9: 4, 10: 2 }[own] ?? 0
+  const local = recent <= 5 && own <= 5 ? 8 : 0
+  const contact = opp <= 5 && own <= 5 ? 4 : 0
+  const connect = links >= 2 && opp <= 4 ? 6 : 0
+  const defend = weak && libs >= 3 ? 8 : 0
+  const crowd = Math.max(0, density - 2) * 1.6
+  const pressure = enemy && !friend ? 5 : 0
+  return line + shape + local + contact + connect + defend - crowd - pressure - (libs === 2 ? 3 : 0)
+}
 function rank(s, to, level) {
   const n = place(s, to)
   if (!n) return null
@@ -98,7 +172,9 @@ function rank(s, to, level) {
     y = Math.floor(to / s.cols)
   const edge = Math.min(x, s.cols - 1 - x, y, s.rows - 1 - y)
   const captured = n.taken[s.turn] - s.taken[s.turn]
-  let saved = 0,
+  let links = 0,
+    weak = false,
+    saved = 0,
     atari = 0,
     friend = 0,
     enemy = 0
@@ -111,29 +187,26 @@ function rank(s, to, level) {
     if (inspected.has(j)) continue
     const chain = group(s.b, j)
     for (const k of chain.stones) inspected.add(k)
+    if (own) links++
+    if (own && chain.libs.size === 2) weak = true
     if (own && chain.libs.size === 1 && libs.size > 1) saved += chain.stones.size
     if (!own && chain.libs.size === 2) atari += chain.stones.size
   }
   const eye = friend === near[to].length
   const suicide = libs.size === 1 && !captured
-  const loose = level === 0
-  const score = loose
-    ? Math.random() * 12 -
-      captured * 20 -
-      saved * 10 +
-      (edge === 0 ? 3 : 0) +
-      (suicide ? 2 : 0) -
-      (eye ? 8 : 0)
-    : captured * 28 +
-      saved * 19 +
-      atari * 6 +
-      (suicide ? -18 * stones.size : 0) +
-      (eye ? -80 : 0) +
-      Math.min(3, libs.size) * 1.6 +
-      enemy * 2 +
-      friend -
-      Math.min(Math.abs(edge - 3), Math.abs(edge - 2)) * 1.8 +
-      Math.random() * (level === 1 ? 9 : 1.7)
+  const score =
+    level === 0
+      ? beginnerScore(s, to, { edge, libs: libs.size, captured, saved, atari, friend, enemy, links, weak })
+      : captured * 28 +
+        saved * 19 +
+        atari * 6 +
+        (suicide ? -18 * stones.size : 0) +
+        (eye ? -80 : 0) +
+        Math.min(3, libs.size) * 1.6 +
+        enemy * 2 +
+        friend -
+        Math.min(Math.abs(edge - 3), Math.abs(edge - 2)) * 1.8 +
+        Math.random() * (level === 1 ? 9 : 1.7)
   return { to, score, n }
 }
 function ranked(s, level) {
@@ -149,6 +222,11 @@ export function goAI(s, level) {
       return pass
   }
   const moves = ranked(s, level)
+  if (level === 0) {
+    if (!moves.length || moves[0].score <= 0) return pass
+    const similar = moves.filter((m) => m.score > 0 && m.score >= moves[0].score - 1)
+    return { to: similar[Math.floor(Math.random() * similar.length)].to }
+  }
   if (
     !moves.length ||
     (s.seen.length > s.b.length / 2 && moves[0].score < 0) ||

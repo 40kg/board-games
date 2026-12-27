@@ -1,6 +1,6 @@
 import { games, levels, initial, legal, play, other, side, shouldResign } from './rules.js'
 import { icon, piece, grid, names, chessNames } from './art.js'
-import { goSizes } from './go.js'
+import { goSizes, newlyThreatened } from './go.js'
 
 const $ = (selector) => document.querySelector(selector)
 const asset = (name) => globalThis.embedded?.[name] || './assets/' + name
@@ -170,7 +170,7 @@ function updateSetup() {
     button.setAttribute('aria-pressed', String(on))
   }
   overlay.querySelector('.note').textContent = [
-    '电脑很少主动吃子，明显落后时会认输',
+    game === 'go' ? '电脑会占角、救棋。红圈提醒你的棋只剩一口气' : '电脑很少主动吃子，明显落后时会认输',
     '电脑会寻找吃子和进攻的机会',
     '电脑会预判你的下一步',
   ][level]
@@ -231,6 +231,7 @@ function render(animate = false) {
   const s = current(),
     g = games[game],
     ai = other(human)
+  const risk = game === 'go' && level === 0 && s.turn === human ? newlyThreatened(s) : new Set()
   const role = (color, text) =>
     '<div class="player ' +
     (s.turn === color && !s.result ? 'turn' : '') +
@@ -252,7 +253,9 @@ function render(animate = false) {
           ? '电脑已停手'
           : hint
             ? '试试标记处'
-            : '轮到你了'
+            : risk.size
+              ? '红圈只剩一口气'
+              : '轮到你了'
   const undo = cursor > (human === 'w' ? 0 : 1)
   const control = (a, title, sym, disabled = false) =>
     '<button data-action="' + a + '" ' + (disabled ? 'disabled' : '') + '>' + icon(sym) + title + '</button>'
@@ -289,9 +292,9 @@ function render(animate = false) {
     (s.taken ? control('pass', '停一手', 'pass', s.turn !== human || s.result) : '') +
     control('menu', '菜单', 'menu') +
     '</aside></div>'
-  draw(animate)
+  draw(animate, risk)
 }
-function draw(animate = false) {
+function draw(animate = false, risk = new Set()) {
   const s = current(),
     board = $('.board')
   const flipped = human === 'b' && game !== 'go'
@@ -316,6 +319,7 @@ function draw(animate = false) {
       hint && (hint.to === i || hint.from === i) ? 'hint' : '',
       animate && s.last?.to === i ? 'placed' : '',
       s.check && p === s.turn + 'k' ? 'danger' : '',
+      risk.has(i) ? 'atari' : '',
     ].join(' ')
     html +=
       '<button aria-label="' +
