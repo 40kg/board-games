@@ -7,23 +7,42 @@
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
 body {
   margin: 0;
   background: #c4e3cf;
-  overflow: hidden;
   user-select: none;
   touch-action: manipulation;
   font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
   color: #284e47;
 }
 #stage {
-  position: absolute;
+  position: fixed;
+  width: 100vw;
+  height: 100vh;
+  width: 100dvw;
+  height: 100dvh;
   top: 0;
   left: 0;
   overflow: hidden;
   transform-origin: 0 0;
   container-type: size;
   background: #cbefe6 url(assets/valley.webp) center center/cover;
+}
+/* Keep the board in landscape even when the device is locked in portrait. */
+@media (orientation: portrait) {
+  #stage {
+    width: 100vh;
+    height: 100vw;
+    width: 100dvh;
+    height: 100dvw;
+    transform: rotate(90deg) translateY(-100%);
+  }
 }
 button {
   font: inherit;

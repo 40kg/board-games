@@ -42,15 +42,6 @@ const round = (a, s, t) =>
   '">' +
   icon(s) +
   '</button>'
-function fit() {
-  const w = window.innerWidth,
-    h = window.innerHeight
-  stage.style.width = Math.max(w, h) + 'px'
-  stage.style.height = Math.min(w, h) + 'px'
-  stage.style.transform = w < h ? 'translateX(' + w + 'px) rotate(90deg)' : 'none'
-}
-window.addEventListener('resize', fit)
-fit()
 let enabled = true
 try {
   enabled = localStorage.getItem('sound') !== 'off'

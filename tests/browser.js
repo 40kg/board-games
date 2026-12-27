@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge' })
 try {
-  const p = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  const p = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   const errors = []
   // Record real Web Audio starts, without replacing the sounds or the output.
   await p.addInitScript(() => {
@@ -39,6 +39,24 @@ try {
   const ready = () => p.waitForSelector('.actions [data-action="hint"]:enabled')
   const wait = (selector) => p.waitForSelector(selector)
   const state = () => p.locator('.board').innerHTML()
+  async function rotate(width, height) {
+    await p.setViewportSize({ width, height })
+    await p.waitForFunction(
+      ([w, h]) => {
+        const stage = document.querySelector('#stage')
+        const rect = stage.getBoundingClientRect()
+        return (
+          rect.width === w &&
+          rect.height === h &&
+          rect.x === 0 &&
+          rect.y === 0 &&
+          stage.offsetWidth === Math.max(w, h) &&
+          stage.offsetHeight === Math.min(w, h)
+        )
+      },
+      [width, height],
+    )
+  }
   const leave = async () => {
     await click('menu')
     await click('leave')
@@ -85,6 +103,10 @@ try {
   await wait('.opponent-last.last .move-dot')
   const reply = await p.locator('.opponent-last').getAttribute('data-pos')
   assert.equal(await p.locator('.stone.w.cell, .cell .stone.w').count(), 1)
+  const previous = await state()
+  await rotate(844, 390)
+  await rotate(390, 844)
+  assert.equal(await state(), previous)
   await tap('.cell:not(:has(.stone))')
   await ready()
   await click('undo')
